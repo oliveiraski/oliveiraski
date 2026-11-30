@@ -47,17 +47,17 @@ function metricas({ total, dias }) {
   while (i >= 0 && dias[i].n > 0) { atual++; i--; }
   const meses = new Map();
   for (const d of dias) { const k = d.data.slice(0, 7); meses.set(k, (meses.get(k) || 0) + d.n); }
-  // só meses fechados, no horário da Bahia (o Actions roda em UTC e já "vê" o mês seguinte);
-  // o mês corrente só entra no último dia, senão a linha despenca no fim.
+  // mes corrente entra tambem, no horario da Bahia (o Actions roda em UTC e ja "ve" o mes seguinte);
+  // enquanto nao fecha o trecho final sai tracejado
   const hoje = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Bahia" }));
   const amanha = new Date(hoje); amanha.setDate(hoje.getDate() + 1);
   const ym = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  const ultimoDia = ym(amanha) !== ym(hoje);
+  const parcial = ym(amanha) === ym(hoje);
   const serie = [...meses.entries()]
-    .filter(([k]) => k < ym(hoje) || (ultimoDia && k === ym(hoje)))
+    .filter(([k]) => k <= ym(hoje))
     .slice(-12);
   const ativos = dias.filter((d) => d.n > 0).length;
-  return { total, maior, atual, serie, ativos };
+  return { total, maior, atual, serie, ativos, parcial };
 }
 
 // fontes do firstbid.xyz embutidas (SVG dentro de <img> não carrega fonte externa)
@@ -256,11 +256,15 @@ function stats(st, m) {
   const GX = 530, GY = 60, GW = 340, GH = 120;
   const max = Math.max(1, ...m.serie.map(([, n]) => n));
   const pts = m.serie.map(([, n], i) => [GX + (i / (m.serie.length - 1)) * GW, GY + GH - (n / max) * GH]);
-  let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
-  for (let i = 1; i < pts.length; i++) {
+  const seg = (i) => {
     const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], cx = (x0 + x1) / 2;
-    d += ` C${f(cx)},${f(y0)} ${f(cx)},${f(y1)} ${f(x1)},${f(y1)}`;
-  }
+    return ` C${f(cx)},${f(y0)} ${f(cx)},${f(y1)} ${f(x1)},${f(y1)}`;
+  };
+  const fim = m.parcial ? pts.length - 1 : pts.length;
+  let d = `M${f(pts[0][0])},${f(pts[0][1])}`;
+  for (let i = 1; i < fim; i++) d += seg(i);
+  const dTudo = m.parcial ? d + seg(pts.length - 1) : d;
+  const dParcial = m.parcial ? `M${f(pts[fim - 1][0])},${f(pts[fim - 1][1])}${seg(fim)}` : "";
   const iMax = m.serie.findIndex(([, n]) => n === max);
   const [mx, my] = pts[iMax];
   const nomesMes = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
@@ -284,11 +288,13 @@ function stats(st, m) {
   ${num(200, m.atual, "DIAS SEGUIDOS", C.glow)}
   ${num(345, m.maior, "RECORDE", C.bone)}
   <text x="30" y="${H - 34}" class="m" font-size="11" fill="${C.boneDim}">${m.ativos} dias com commit no ano · gerado a cada 12h pelo Actions</text>
-  <path d="${d} L${GX + GW},${GY + GH} L${GX},${GY + GH}Z" fill="url(#area)"/>
+  <path d="${dTudo} L${GX + GW},${GY + GH} L${GX},${GY + GH}Z" fill="url(#area)"/>
   <path d="${d}" fill="none" stroke="${C.fibra}" stroke-width="2.2" filter="url(#brilho)"
     stroke-dasharray="${comp}" stroke-dashoffset="${comp}">
     <animate attributeName="stroke-dashoffset" values="${comp};0;0" keyTimes="0;.35;1" dur="9s" repeatCount="indefinite" calcMode="spline" keySplines=".16 1 .3 1;0 0 1 1"/>
   </path>
+  ${dParcial ? `<path d="${dParcial}" fill="none" stroke="${C.fibra}" stroke-width="2.2" stroke-dasharray="4 5" opacity="0">
+    ${snap("opacity", 0.35, 0.999, ".75", "0", 9)}</path>` : ""}
   <circle cx="${f(mx)}" cy="${f(my)}" r="5" fill="${C.glow}" filter="url(#brilho)">
     ${snap("opacity", 0.35, 0.999, "1", "0", 9)}
   </circle>
